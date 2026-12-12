@@ -13,6 +13,13 @@ from walseg.wal.constants import (
     RECORD_TYPE_NAMES,
 )
 from walseg.wal.crc import crc32_bytes, verify_page_crc
+from walseg.wal.payload_hole import (
+    HOLE_CODE,
+    find_payload_holes,
+    hole_error_details,
+    hole_min_run_bytes,
+    interior_zero_runs as _interior_zero_runs,
+)
 from walseg.wal.tlv import TlvError, TlvRecord, iter_records, pack_record
 
 
@@ -31,13 +38,15 @@ class WalPage:
     records: list[TlvRecord]
     raw: bytes
     crc_ok: bool
+    holes: list = None  # type: ignore[assignment]
 
 
 class PageCodecError(Exception):
-    def __init__(self, code: str, message: str) -> None:
+    def __init__(self, code: str, message: str, details: dict | None = None) -> None:
         super().__init__(message)
         self.code = code
         self.message = message
+        self.details = details or {}
 
 
 def parse_header(page: bytes) -> PageHeader:
@@ -78,7 +87,11 @@ def encode_page(
     return bytes(buf)
 
 
-def decode_page(page: bytes, strict_crc: bool = True) -> WalPage:
+def decode_page(
+    page: bytes,
+    strict_crc: bool = True,
+    enforce_payload_holes: bool = True,
+) -> WalPage:
     header = parse_header(page)
     crc_ok = verify_page_crc(page)
     if strict_crc and not crc_ok:
@@ -90,7 +103,18 @@ def decode_page(page: bytes, strict_crc: bool = True) -> WalPage:
     for rec in records:
         if rec.rtype not in RECORD_TYPE_NAMES and rec.rtype not in (0x00, 0xFF):
             raise PageCodecError("TYPE_UNREG", f"未登记记录类型 0x{rec.rtype:02x}")
-    return WalPage(header=header, records=records, raw=page, crc_ok=crc_ok)
+    holes = find_payload_holes(page, records=records)
+    if enforce_payload_holes and holes:
+        threshold = hole_min_run_bytes()
+        first = holes[0]
+        details = hole_error_details(holes, threshold)
+        raise PageCodecError(
+            HOLE_CODE,
+            f"TLV 载荷中段存在未填满零字节空洞：页内偏移 {first.page_offset} 起 "
+            f"{first.length} 字节（记录偏移 {first.record_offset}，类型 0x{first.rtype:02x}）",
+            details=details,
+        )
+    return WalPage(header=header, records=records, raw=page, crc_ok=crc_ok, holes=holes)
 
 
 def summarize_records(records: list[TlvRecord]) -> list[dict]:
@@ -98,6 +122,11 @@ def summarize_records(records: list[TlvRecord]) -> list[dict]:
     for item in records:
         name = RECORD_TYPE_NAMES.get(item.rtype, f"unknown_{item.rtype:02x}")
         preview = item.payload[:32].hex()
+        interior_runs = [
+            {"payload_offset": offset, "length": length}
+            for offset, length in _interior_zero_runs(item.payload)
+        ]
+        qualifying = [run for run in interior_runs if run["length"] >= hole_min_run_bytes()]
         rows.append(
             {
                 "offset": item.offset,
@@ -105,6 +134,8 @@ def summarize_records(records: list[TlvRecord]) -> list[dict]:
                 "rtype_name": name,
                 "length": len(item.payload),
                 "preview_hex": preview,
+                "continuity": "hole" if qualifying else "dense",
+                "interior_zero_runs": interior_runs,
             }
         )
     return rows

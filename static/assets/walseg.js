@@ -6,6 +6,9 @@ createApp({
     WalsegIngestLane: window.WalsegIngestLane,
     WalsegJournalRail: window.WalsegJournalRail,
     WalsegDecodeBench: window.WalsegDecodeBench,
+    WalsegVolumeBoard: window.WalsegVolumeBoard,
+    WalsegQuarantineShelf: window.WalsegQuarantineShelf,
+    WalsegHoleBooks: window.WalsegHoleBooks,
   },
   data() {
     return {
@@ -20,6 +23,10 @@ createApp({
       journal: [],
       faults: [],
       lastJob: null,
+      boardCards: [],
+      quarantineItems: [],
+      holeLedger: { claims: [], draft_rows: [], claim_distinct: 0, claim_submissions: 0, draft_count: 0, policy: "" },
+      wsholCut: null,
     };
   },
   async mounted() {
@@ -48,11 +55,13 @@ createApp({
       await this.bootstrap();
     },
     async bootstrap() {
-      await Promise.all([this.loadVolumes(), this.loadJournal(), this.loadFaults()]);
+      await Promise.all([this.loadVolumes(), this.loadJournal(), this.loadFaults(), this.loadBoard(), this.loadWsholCut()]);
       if (this.volumes.length && !this.selectedVol) {
-        this.selectedVol = this.volumes[0].vol_key;
+        // 默认落到 walseg-08 专用核对卷（存在时），否则第一卷。
+        const hol = this.volumes.find((v) => v.vol_key === "VOL-WSHOL-08");
+        this.selectedVol = hol ? hol.vol_key : this.volumes[0].vol_key;
       }
-      await this.loadSegments();
+      await Promise.all([this.loadSegments(), this.loadLedgers()]);
     },
     async loadVolumes() {
       const res = await fetch("/api/volumes", { credentials: "include" });
@@ -75,20 +84,56 @@ createApp({
       const data = await res.json();
       this.faults = data.items || [];
     },
+    async loadBoard() {
+      const res = await fetch("/api/volumes/board", { credentials: "include" });
+      const data = await res.json();
+      this.boardCards = data.items || [];
+    },
+    async loadWsholCut() {
+      try {
+        const res = await fetch("/api/cut/walseg-08", { credentials: "include" });
+        if (res.ok) this.wsholCut = (await res.json()).cut;
+      } catch (e) { this.wsholCut = null; }
+    },
+    async loadQuarantine() {
+      if (!this.selectedVol) return;
+      const res = await fetch("/api/quarantine/" + encodeURIComponent(this.selectedVol), { credentials: "include" });
+      const data = await res.json();
+      this.quarantineItems = data.items || [];
+    },
+    async loadHoleLedger() {
+      if (!this.selectedVol) return;
+      const res = await fetch("/api/hole-ledger/" + encodeURIComponent(this.selectedVol), { credentials: "include" });
+      const data = await res.json();
+      if (data.ok) {
+        this.holeLedger = {
+          claims: data.claims || [],
+          draft_rows: data.draft_rows || [],
+          claim_distinct: data.claim_distinct || 0,
+          claim_submissions: data.claim_submissions || 0,
+          draft_count: data.draft_count || 0,
+          policy: data.policy || "",
+        };
+      }
+    },
+    async loadLedgers() {
+      await Promise.all([this.loadQuarantine(), this.loadHoleLedger()]);
+    },
     onSelectVol(key) {
       this.selectedVol = key;
       this.loadSegments();
+      this.loadLedgers();
     },
     async onIngested(outcome) {
       this.lastJob = outcome;
-      await Promise.all([this.loadVolumes(), this.loadSegments(), this.loadJournal()]);
+      await Promise.all([this.loadVolumes(), this.loadSegments(), this.loadJournal(), this.loadBoard(), this.loadLedgers()]);
     },
     setView(name) { this.view = name; },
   },
   template: `
   <div class="shell" v-if="profile">
     <header class="topbar">
-      <div class="brand">WAL 段实验室 · {{ profile.display_name }}</div>
+      <div class="brand">WAL 段实验室 · walseg-08 {{ profile.display_name }}</div>
       <nav class="nav">
         <button :class="{active: view==='segments'}" @click="setView('segments')">段卷</button>
         <button :class="{active: view==='ingest'}" @click="setView('ingest')">投喂</button>
@@ -97,8 +142,13 @@ createApp({
       </nav>
     </header>
     <main class="main">
-      <WalsegSegmentDeck v-show="view==='segments'" :volumes="volumes" :segments="segments"
-        :selected-vol="selectedVol" @select-vol="onSelectVol"/>
+      <div v-show="view==='segments'">
+        <WalsegSegmentDeck :volumes="volumes" :segments="segments"
+          :selected-vol="selectedVol" @select-vol="onSelectVol"/>
+        <WalsegVolumeBoard :cards="boardCards"/>
+        <WalsegQuarantineShelf :items="quarantineItems" :vol-key="selectedVol"/>
+        <WalsegHoleBooks :ledger="holeLedger" :cut="wsholCut" :vol-key="selectedVol"/>
+      </div>
       <WalsegIngestLane v-show="view==='ingest'" :volumes="volumes" :selected-vol="selectedVol"
         :last-job="lastJob" @ingested="onIngested"/>
       <WalsegJournalRail v-show="view==='journal'" :entries="journal"/>
@@ -107,249 +157,12 @@ createApp({
   </div>
   <div v-else class="login-box panel">
     <h2>值班登录</h2>
+    <p class="muted">walseg-08 实验台 · 载荷中段零字节空洞核对</p>
     <input v-model="login" placeholder="账号"/>
     <input v-model="password" type="password" placeholder="口令"/>
     <button @click="doLogin">进入实验室</button>
     <p class="tag-bad" v-if="loginError">{{ loginError }}</p>
+    <p class="muted" style="margin-top:10px">种子账号 walseg01 / walseg01（回放值班 walseg02 / walseg02）</p>
   </div>
   `,
 }).mount("#app");
-// 导航状态提示 0: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 1: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 2: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 3: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 4: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 5: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 6: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 7: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 8: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 9: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 10: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 11: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 12: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 13: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 14: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 15: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 16: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 17: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 18: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 19: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 20: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 21: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 22: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 23: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 24: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 25: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 26: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 27: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 28: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 29: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 30: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 31: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 32: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 33: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 34: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 35: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 36: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 37: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 38: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 39: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 40: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 41: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 42: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 43: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 44: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 45: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 46: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 47: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 48: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 49: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 50: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 51: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 52: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 53: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 54: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 55: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 56: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 57: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 58: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 59: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 60: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 61: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 62: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 63: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 64: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 65: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 66: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 67: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 68: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 69: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 70: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 71: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 72: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 73: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 74: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 75: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 76: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 77: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 78: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 79: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 80: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 81: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 82: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 83: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 84: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 85: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 86: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 87: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 88: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 89: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 90: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 91: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 92: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 93: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 94: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 95: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 96: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 97: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 98: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 99: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 100: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 101: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 102: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 103: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 104: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 105: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 106: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 107: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 108: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 109: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 110: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 111: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 112: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 113: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 114: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 115: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 116: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 117: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 118: 切换视图时不丢段卷选择，保持 operator 会话。
-
-// 导航状态提示 119: 切换视图时不丢段卷选择，保持 operator 会话。

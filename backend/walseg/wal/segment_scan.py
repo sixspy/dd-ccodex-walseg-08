@@ -16,6 +16,7 @@ class PageScanRow:
     ok: bool
     code: str | None
     page: WalPage | None
+    details: dict | None = None
 
 
 def scan_segment_bytes(data: bytes, strict_crc: bool = True) -> list[PageScanRow]:
@@ -32,7 +33,14 @@ def scan_segment_bytes(data: bytes, strict_crc: bool = True) -> list[PageScanRow
             rows.append(PageScanRow(index=index, offset=offset, ok=True, code=None, page=page))
         except PageCodecError as exc:
             rows.append(
-                PageScanRow(index=index, offset=offset, ok=False, code=exc.code, page=None)
+                PageScanRow(
+                    index=index,
+                    offset=offset,
+                    ok=False,
+                    code=exc.code,
+                    page=None,
+                    details=exc.details or None,
+                )
             )
     return rows
 
@@ -66,6 +74,7 @@ def scan_to_api(rows: list[PageScanRow]) -> list[dict]:
                     "offset": row.offset,
                     "ok": False,
                     "error_code": row.code,
+                    "details": row.details or {},
                 }
             )
     return payload

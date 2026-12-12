@@ -42,6 +42,15 @@
       "status": "open",
       "note": "备段卷",
       "segments": []
+    },
+    {
+      "vol_key": "VOL-WSHOL-08",
+      "shard_id": 8,
+      "quota_pages": 4096,
+      "used_pages": 0,
+      "status": "open",
+      "note": "walseg-08 载荷中段零字节空洞专用核对卷（乙口径：剥离隔离廊）",
+      "segments": []
     }
   ],
   "quarantine_samples": [

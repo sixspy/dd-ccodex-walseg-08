@@ -16,6 +16,7 @@ from walseg.wal.constants import (
     RECORD_TYPE_NAMES,
 )
 from walseg.wal.crc import verify_page_crc
+from walseg.wal.payload_hole import HOLE_CODE, find_payload_holes
 from walseg.wal.tlv import TlvError, iter_records
 from walseg.wal.type_catalog import hint_for_page, hint_for_record, validate_payload_shape
 
@@ -83,16 +84,17 @@ def inspect_tlv_region(page: bytes) -> list[InspectFinding]:
     except TlvError as exc:
         findings.append(InspectFinding("error", exc.code, exc.message))
         return findings
-    hole_scan = _scan_payload_holes(page, HEADER_SIZE, FOOTER_CRC_OFFSET)
-    for hole_start, hole_len in hole_scan:
-        if hole_len > 0:
-            findings.append(
-                InspectFinding(
-                    "error",
-                    "PAYLOAD_HOLE",
-                    f"偏移 {hole_start} 起出现 {hole_len} 字节未声明空洞",
-                )
+    # walseg-08：按 TLV 声明载荷逐记录扫描中段零字节空洞（精确到页内偏移）。
+    for hole in find_payload_holes(page, records=records):
+        findings.append(
+            InspectFinding(
+                "error",
+                HOLE_CODE,
+                f"记录@偏移{hole.record_offset}（类型 0x{hole.rtype:02x}）载荷中段 "
+                f"偏移 {hole.page_offset} 起出现 {hole.length} 字节未填满零空洞 "
+                f"（指纹 {hole.fingerprint[:12]}）",
             )
+        )
     for rec in records:
         name = RECORD_TYPE_NAMES.get(rec.rtype, "unregistered")
         if name == "unregistered":
@@ -114,7 +116,13 @@ def inspect_tlv_region(page: bytes) -> list[InspectFinding]:
 
 
 def _scan_payload_holes(page: bytes, start: int, end: int) -> list[tuple[int, int]]:
-    """查找 TLV 区段之间的零空洞（简化探针）。"""
+    """兼容保留：旧的区段零游程探针。
+
+    walseg-08 起权威判定已迁移到
+    :func:`walseg.wal.payload_hole.find_payload_holes`
+    （按 TLV 声明载荷识别“中段”空洞，可穿透载荷内部），本函数不再被
+    检查链路调用，仅保留给历史脚本对照。
+    """
     holes: list[tuple[int, int]] = []
     off = start
     while off < end:

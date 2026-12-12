@@ -28,6 +28,11 @@ def iter_records(page: bytes, start: int = HEADER_SIZE) -> list[TlvRecord]:
     while off + 3 <= FOOTER_CRC_OFFSET:
         rtype = page[off]
         (length,) = struct.unpack_from("<H", page, off + 1)
+        # 定长页在最后一条 TLV 之后以零填充。连续的“零类型 + 零长度”
+        # 三字节即填充起点，不得把填充零误扫成上百条空记录（walseg-08
+        # 载荷连续面核对时该噪声会掩盖真实记录与空洞）。
+        if rtype == 0x00 and length == 0:
+            break
         end = off + 3 + length
         if length > MAX_TLV_PAYLOAD:
             raise TlvError("LEN_PAST_PAGE", f"记录长度 {length} 超出页界")

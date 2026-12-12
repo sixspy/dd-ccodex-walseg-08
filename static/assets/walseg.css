@@ -105,3 +105,43 @@ th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid #2a3545; }
 .theme-line-37 { border-left: 3px solid hsl(851, 55%, 55%); padding-left: 8px; }
 .theme-line-38 { border-left: 3px solid hsl(874, 55%, 55%); padding-left: 8px; }
 .theme-line-39 { border-left: 3px solid hsl(897, 55%, 55%); padding-left: 8px; }
+
+/* ===== walseg-08 载荷中段零字节空洞 · 三面账收口样式 ===== */
+.btn-ghost {
+  background: transparent; border-color: #6b7d99; color: #c6d4e6;
+}
+.btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.policy-badge {
+  display: inline-block; padding: 1px 8px; border-radius: 999px;
+  font-size: 0.72rem; letter-spacing: 0.02em;
+  background: rgba(152, 195, 121, 0.16); color: var(--ok);
+  border: 1px solid rgba(152, 195, 121, 0.45); white-space: nowrap;
+}
+.hole-panel { border-color: rgba(224, 108, 117, 0.45); }
+.hole-decision-banner {
+  border: 1px solid rgba(224, 108, 117, 0.5); background: rgba(224, 108, 117, 0.08);
+  border-radius: 8px; padding: 10px 12px; font-size: 0.9rem; margin-bottom: 14px;
+}
+.ledger-three { display: grid; grid-template-columns: 1.4fr 1fr; gap: 16px; }
+@media (max-width: 900px) { .ledger-three { grid-template-columns: 1fr; } }
+.ledger-cell {
+  border: 1px solid #2a3545; border-radius: 8px; padding: 10px 12px; background: rgba(15, 20, 25, 0.35);
+  overflow-x: auto;
+}
+.ledger-count { margin: 4px 0 8px; font-size: 0.9rem; }
+.hole-detail { margin-top: 6px; padding-left: 8px; border-left: 3px solid var(--danger); }
+.hole-alert {
+  color: var(--danger); font-weight: 600; font-size: 0.86rem; margin: 4px 0;
+}
+.record-list { margin-top: 4px; display: flex; flex-direction: column; gap: 3px; }
+.record-line { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 0.8rem; }
+.scan-row { padding: 6px 8px; border-radius: 6px; background: rgba(26, 35, 50, 0.5); }
+.fault-card.fault-wired { border-style: solid; border-color: rgba(152, 195, 121, 0.55); }
+.ingest-outcome {
+  margin-top: 10px; padding: 10px 12px; border-radius: 8px; font-size: 0.88rem;
+  display: flex; flex-direction: column; gap: 4px;
+}
+.outcome-split { border: 1px solid rgba(224, 108, 117, 0.5); background: rgba(224, 108, 117, 0.08); }
+.outcome-clean { border: 1px solid rgba(152, 195, 121, 0.45); background: rgba(152, 195, 121, 0.08); }
+.hole-verdict { color: #f0c6c8; line-height: 1.5; }
+code { font-family: "SFMono-Regular", Consolas, monospace; font-size: 0.82em; color: #b8d4f0; }
